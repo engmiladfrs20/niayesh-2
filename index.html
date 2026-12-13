@@ -41,9 +41,9 @@ dialog{box-shadow:0 25px 100px #112c4533;border:none;padding:22px}dialog::backdr
 #yr{width:85px;text-align:center}#mo{width:110px}.weekend{color:#a75316}
 @media(max-width:850px){.cards>div{padding:12px}.cards strong{font-size:21px}.metric{display:none}header>div,main{padding-inline:3%}header>div{gap:5px}h1{font-size:21px}#info{font-size:11px}nav button{font-size:13px}#panel .box>.row:first-child small{display:none}.fields{gap:10px}#title{width:100%}#date{font-size:12px}.row .grow:has(#title){flex-basis:100%}.filters select{flex:1;min-width:100px}.filters h2{flex-basis:100%}.filters input{width:100%}dialog{padding:14px}#panel [data-zone-row] small{font-size:11px}#panel [data-zone-row] b{width:36px!important;font-size:12px}#panel [data-zone]{min-width:62px!important}.fields label:has(.datewrap){grid-column:1/-1}.cards small{font-size:12px}}
 @media(max-width:560px){#work:not(.gantt) table,#work:not(.gantt) tbody,#work:not(.gantt) tr{display:block}#work:not(.gantt) thead{display:none}#work:not(.gantt) tr{padding:9px 5px;border-bottom:1px solid #dfe7ef}#work:not(.gantt) td{display:inline-block;border:0;padding:4px;font-size:12px}#work:not(.gantt) td.name{display:block;font-size:15px;max-width:none}#work:not(.gantt) td:nth-child(4):before{content:'شروع ' }#work:not(.gantt) td:nth-child(5):before{content:'پایان ' }#work:not(.gantt) td:nth-child(n+9){display:none}}
-</style>
+details{margin-top:6px;color:#365174}summary{cursor:pointer;font-size:13px}.detail{padding:7px 12px;border-right:3px solid #21aa95;background:#f2faf8;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}#modeText{font-size:14px}#sync{font-size:13px}#history{font-size:13px}</style>
 <header><div><svg class=logo viewBox="0 0 40 40" fill="none" stroke="#52dbbf" stroke-width="3"><path d="M3 36V14L17 5V36M24 36V12L36 19V36M0 36H40M10 19V29M30 22V29"/></svg><b>نیایش ۲</b><nav id=nav></nav><span class=grow></span><span id=info>اتصال…</span><button id=user>نام کاربر</button></div></header>
-<main><div class="row box" style="margin-top:0"><span class=grow><span id="modeText">نسخه شخصی • برای نمایش پروژه، لینک خصوصی را باز کنید.</span></span><button id="importer">ورود فایل پشتیبان</button><input id="backup" type="file" accept=".json" hidden><a class="primary" style="padding:7px 14px;border-radius:9px;text-decoration:none" href="https://niayesh2-lar-96.workspace-lu-2653.chatgpt.site">ورود به کارگاه مشترک ↗</a></div><div class=row><div class=grow><h1 id=title></h1><div id=date class=sub></div></div><button id=report>ثبت گزارش روزانه</button><button class=primary id=plus>＋ فعالیت جدید</button></div><div id=cards class=cards></div><section id=panel></section>
+<main><div class="row box" style="margin-top:0"><span class=grow><span id="modeText">نسخه شخصی • برای نمایش پروژه، لینک خصوصی را باز کنید.</span></span><button id="importer">ورود فایل پشتیبان</button><input id="backup" type="file" accept=".json" hidden><button hidden id=oldcopy>دانلود تغییرات محلی قبلی</button><button hidden id=sync>همگام‌سازی</button><button hidden id=history class=primary>تاریخچه تغییرات</button></div><div class=row><div class=grow><h1 id=title></h1><div id=date class=sub></div></div><button id=report>ثبت گزارش روزانه</button><button class=primary id=plus>＋ فعالیت جدید</button></div><div id=cards class=cards></div><section id=panel></section>
 <div id=quick></div><div class=box id=work><div class="row filters"><h2 id=count class=grow></h2><input id=search placeholder="جستجوی فعالیت، اکیپ یا کد…"><select id=zone></select><select id=floor></select><select id=crew></select><select id=status></select><button id=clear>پاک‌کردن فیلتر</button></div><div class=scroll id=table></div></div></main>
 <dialog id=modal></dialog><dialog id=picker aria-label="انتخاب تاریخ شمسی"></dialog><div id=msg hidden></div>
 <script>const iso=d=>new Date(d*86400000).toISOString().slice(0,10),num=s=>Math.floor(Date.parse(s)/86400000);function plan(S){
@@ -85,6 +85,50 @@ let bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},key,ra
 return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
 }
 const unlocked=protectedMode?initialProject():Promise.resolve(null)
+const endpoint='https://niayesh2-sync-96.workspace-lu-2653.chatgpt.site/sync'
+const utf=new TextEncoder()
+const digest=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',utf.encode(s)))
+const credentials=protectedMode?unlocked.then(async()=>({
+token:Array.from(await digest('sync:'+secret),b=>b.toString(16).padStart(2,'0')).join(''),
+key:await crypto.subtle.importKey('raw',await digest('data:'+secret),'AES-GCM',false,['encrypt','decrypt'])})):null
+async function pack(body){
+const iv=crypto.getRandomValues(new Uint8Array(12))
+let raw=await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+let bytes=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},(await credentials).key,raw))
+let out=String.fromCharCode(...iv)
+for(let i=0;i<bytes.length;i+=16384)out+=String.fromCharCode(...bytes.subarray(i,i+16384))
+return btoa(out)}
+async function unpack(payload){
+let a=Uint8Array.from(atob(payload),c=>c.charCodeAt(0))
+let raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12)},(await credentials).key,a.slice(12))
+return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip')))}
+async function rpc(op,params={}){
+let r=await fetch(endpoint,{method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(25000),body:JSON.stringify({op,token:(await credentials).token,...params})})
+if(!r.ok){let e=Error(r.status===409?'نسخه جدیدتری ثبت شد. فرم را ببندید و پس از همگام‌سازی تغییرتان را دوباره اعمال کنید.':'ارتباط با فضای ابری ناموفق بود.');e.status=r.status;throw e}
+return r.json()}
+async function remoteSave(state,version){return (await rpc('save',{version,payload:await pack(JSON.stringify(state))})).version}
+async function cloudPhoto(blob){return (await rpc('photo',{payload:await pack(blob)})).id}
+async function getBlob(k){if(!protectedMode)return readKey('pic/'+k)
+let remote=await rpc('read',{id:k})
+return new Blob([await (await unpack(remote.payload)).arrayBuffer()],{type:'image/jpeg'})}
+async function migrate(state){
+let s=structuredClone(state)
+for(let l of s.logs)if(l.photo){let pic=await readKey('pic/'+l.photo);if(pic)l.photo=await cloudPhoto(pic)}
+return s}
+function diff(before,after){
+let details=[],labels={n:'فعالیت',z:'بلوک',f:'طبقه',d:'مدت',c:'اکیپ',k:'نفر',p:'پیش‌نیاز',q:'مقدار کل',u:'واحد',v:'انجام‌شده',lag:'تأخیر',early:'زودترین شروع',note:'یادداشت',fri:'جمعه',start:'شروع پروژه',target:'موعد',off:'تعطیلات'}
+const val=(k,x)=>x==null||x===''?'—':typeof x==='boolean'?x?'بله':'خیر':['early','start','target'].includes(k)?fmt(num(x)):k==='off'?x.split(/\s+/).filter(Boolean).map(d=>fmt(num(d))).join('، '):String(x)
+let a=new Map(before.tasks.map(t=>[t.i,t])),b=new Map(after.tasks.map(t=>[t.i,t]))
+for(let id of new Set([...a.keys(),...b.keys()])){
+let old=a.get(id),next=b.get(id),t=next||old
+let changed=Object.keys(labels).filter(k=>old?.[k]!==next?.[k]).map(k=>labels[k]+' از '+val(k,old?.[k])+' به '+val(k,next?.[k]))
+if(changed.length)details.push('#'+id+' • '+t.z+' / '+t.f+' • '+t.n+' — '+changed.join('، '))}
+for(let k of ['start','target','off'])if(before[k]!==after[k])details.push(labels[k]+' از '+val(k,before[k])+' به '+val(k,after[k]))
+for(let c of new Set([...Object.keys(before.cap),...Object.keys(after.cap)]))if(before.cap[c]!==after.cap[c])details.push('ظرفیت '+c+' از '+(before.cap[c]||1)+' به '+(after.cap[c]||1))
+if(JSON.stringify(before.base)!==JSON.stringify(after.base))details.push('مبنای زمان‌بندی برای '+Object.keys(after.base).length+' فعالیت ثبت شد')
+return details}
+
+
 const database=unlocked.then(()=>new Promise((resolve,reject)=>{
 let r=indexedDB.open(protectedMode?'Niayesh2-v2-'+ '3b4bfd415285595d42fc1bd6':'NiayeshPrivateBrowser',1)
 r.onupgradeneeded=()=>r.result.createObjectStore('records')
@@ -92,6 +136,7 @@ r.onsuccess=()=>resolve(r.result)
 r.onerror=()=>reject(r.error)}))
 async function readKey(k){let db=await database;return new Promise((ok,no)=>{let r=db.transaction('records').objectStore('records').get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 async function device(path,opts={}){
+if(protectedMode&&path==='/photo')return new Response(await cloudPhoto(opts.body))
 let db=await database
 if(!opts.method){
 let item=await readKey('data');if(!item&&protectedMode)return Response.json(await unlocked,{headers:{'X-Version':'new'}})
@@ -109,7 +154,7 @@ st.put({s:JSON.parse(opts.body),v},'data');answer=new Response('',{headers:{'X-V
 const pics=new Map()
 async function photos(){for(let img of document.querySelectorAll('img[data-local]')){
 let k=img.dataset.local
-if(!pics.has(k)){let blob=await readKey('pic/'+k);if(!(blob instanceof Blob))continue;pics.set(k,URL.createObjectURL(blob))}
+if(!pics.has(k)){img.alt='دریافت تصویر…';let blob=await getBlob(k).catch(()=>null);if(!(blob instanceof Blob)){img.alt='عکس در دسترس نیست';continue};pics.set(k,URL.createObjectURL(blob))}
 img.src=img.parentNode.href=pics.get(k)}}
 
 const greg=new Intl.DateTimeFormat('en-US-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'})
@@ -134,16 +179,77 @@ let awaitMeta,S,P,V,page=0,last,visible=[],who=localStorage.getItem('who')||'',t
 function toast(s){$('msg').hidden=false;$('msg').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,5000)}
 function identify(){let n=prompt('نام ثبت‌کننده تغییرات',who);if(n?.trim()){who=n.trim();localStorage.setItem('who',who);$('user').textContent=who}return who}
 $('user').onclick=identify;if(who)$('user').textContent=who
-async function load(){if(protectedMode){try{awaitMeta=(await unlocked).meta}catch{document.querySelector('main').textContent='لینک خصوصی معتبر نیست. لینک کامل را با مرورگر به‌روز باز کنید.';return}}let r=await device('/data',{cache:'no-store'});if(!r.ok)throw Error('خطای دریافت اطلاعات');S=await r.json();V=r.headers.get('X-Version');draw()}
+let loading=false,writing=false,legacy=null
+function online(msg){$('info').textContent=msg;$('info').style.color=msg.includes('قطع')?'#ffd3ab':''}
+function applyCloud(s,v){
+plan(s);S=s;V=v
+let scroll=$('table').scrollTop
+draw();$('table').scrollTop=scroll
+online('ابر متصل • '+new Date().toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tehran'}))}
+async function load(force=false){
+if(!protectedMode){let r=await device('/data');S=await r.json();V=r.headers.get('X-Version');draw();return}
+if(loading||writing||modal.open)return
+loading=true
+try{
+let seed=await unlocked;awaitMeta=seed.meta
+let version=V
+let r=await rpc('load',{version})
+if(modal.open||writing||version!==V)return
+if(r.version==='new'){
+let local=await readKey('data'),first=local?.s?await migrate(local.s):seed
+plan(first)
+let v=await remoteSave(first,'new')
+if(local)localStorage.setItem('ny-migrated',local.v)
+applyCloud(first,v)
+}else if(r.payload){
+let state=await (await unpack(r.payload)).json()
+if(!S){
+let local=await readKey('data')
+if(local?.s&&local.v!==localStorage.getItem('ny-migrated'))legacy=local
+}
+if(modal.open||writing||version!==V)return
+let was=!!S;applyCloud(state,r.version)
+if(was)toast('به‌روزرسانی از '+(state.logs[0]?.who||'همکار')+' • '+(state.logs[0]?.n||'برنامه'))
+}else {online('ابر متصل • به‌روز');if(force)toast('آخرین نسخه در حال نمایش است')}
+}catch(e){online('ارتباط قطع است');if(!S||force)$('modeText').textContent='دریافت از ابر انجام نشد. لینک خصوصی و اتصال را بررسی کنید. تلاش مجدد خودکار است.';if(force)toast(e.message)}
+finally{loading=false}}
 async function save(s,n,extra={}){
+if(!S||writing)throw Error('لطفاً تا پایان همگام‌سازی صبر کنید')
 if(!who&&!identify())return
-plan(s);s.logs.unshift({n,who,at:Date.now(),...extra})
-let r=await device('/data',{method:'POST',headers:{'X-Edit':'1','X-Version':V},body:JSON.stringify(s)})
-if(!r.ok)throw Error(r.status==409?'کاربر دیگری تغییر داده است. صفحه را تازه و دوباره ثبت کنید.':'ذخیره انجام نشد • اتصال را بررسی کنید')
-V=r.headers.get('X-Version');S=s;modal.close();draw();toast('ذخیره شد')}
+writing=true
+try{
+plan(s)
+let log={n,who,at:Date.now(),changes:diff(S,s),...extra}
+if(!extra.photo&&n==='ورود نسخه پشتیبان')s.logs=[...S.logs,...s.logs.filter(l=>!S.logs.some(x=>x.at===l.at&&x.n===l.n))]
+s.logs.unshift(log)
+if(protectedMode){
+online('در حال ذخیره…')
+let v=await remoteSave(s,V)
+applyCloud(s,v)
+}else{
+let r=await device('/data',{method:'POST',headers:{'X-Version':V},body:JSON.stringify(s)})
+if(!r.ok)throw Error('نسخه جدیدتر وجود دارد. صفحه را تازه کنید.')
+V=r.headers.get('X-Version');S=s;draw()}
+modal.close();toast(protectedMode?'برای همه ذخیره شد':'ذخیره شد')
+}catch(e){if(protectedMode)online(e.status==409?'نسخه جدیدتر موجود است':'ذخیره ناموفق');throw e}
+finally{writing=false}}
+if(protectedMode){
+$('modeText').textContent='دریافت برنامه مشترک…'
+$('importer').hidden=true
+$('sync').hidden=false
+$('sync').onclick=()=>load(true)
+$('history').hidden=false
+$('history').onclick=()=>{if(S){page=4;draw()}}
+modal.addEventListener('close',()=>load())
+setInterval(()=>{if(!document.hidden)load()},8000)
+window.addEventListener('online',()=>load(true))
+window.addEventListener('offline',()=>online('ارتباط قطع است'))
+$('oldcopy').onclick=()=>{if(!legacy)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(legacy.s)],{type:'application/json'}));a.download='Niayesh-before-sync.json';a.click()}
+}
+
 function select(id,a,n){let e=$(id),v=e.value;e.innerHTML='<option value="">'+n+'</option>'+a.map(x=>'<option>'+esc(x)+'</option>').join('');e.value=a.includes(v)?v:''}
 const badge=(v,b=false)=>'<span class="'+(b?'warn':'tag')+'">'+esc(v)+'</span>',bar=v=>'<div class=bar><i style="width:'+v+'%"></i></div>',state=t=>t.v>=t.q?'تمام شده':t.b<today?'عقب‌افتاده':t.v?'در اجرا':t.ready?'پیش‌نیاز کامل':'منتظر پیش‌نیاز'
-function draw(){
+function draw(){let prior=$('info').textContent;
 P=plan(S);last=Math.max(...P.map(t=>t.b),num(S.start));let delta=num(S.target)-last,done=P.filter(t=>t.v>=t.q).length,active=P.filter(t=>t.a<=today&&t.b>=today&&t.v<t.q),daily={}
 for(let t of P)for(let d of t.days)daily[d]=(daily[d]||0)+t.k
 let peak=Math.max(0,...Object.values(daily)),pr=progress(P),planned=100*sum(P,t=>t.days.filter(d=>d<=today).length*t.k)/(sum(P,weight)||1)
@@ -165,16 +271,16 @@ let b=Math.min(...rows.map(t=>t.a)),e=Math.max(...rows.map(t=>t.b))
 return '<div class=row data-zone-row style="margin-top:13px"><button data-zone="'+esc(z)+'" style="min-width:84px">'+esc(z.length==1?'بلوک '+z:z)+'</button><div class="timeline grow"><i style="right:'+100*(b-a)/span+'%;width:'+100*(e-b+1)/span+'%;background:'+({A:'#0e9287',C:'#4077bb',B:'#8971ba',D:'#d59a45'}[z]||'#57718a')+'"></i></div><small>'+fmt(e)+'</small><b style="width:52px">'+fa(progress(rows))+'٪</b></div>'}).join('')+'</div>'
 }
 if(page==3)body='<div class=box><h2>ظرفیت هم‌زمان هر تخصص</h2><p>روی هر ردیف بزنید تا تعداد اکیپ‌های مستقل را تغییر دهید. نام یکسان یعنی منبع مشترک.</p><div class=scroll><table><thead><tr><th>اکیپ<th>ظرفیت<th>نفر در هر گروه<th>نفرروز<th>فعالیت منتظر ظرفیت<tbody>'+crews.map(c=>{let a=P.filter(t=>t.c==c);return '<tr data-cap="'+esc(c)+'"><td>'+esc(c)+'<td>'+fa(S.cap[c]||1)+'<td>'+fa(Math.max(...a.map(t=>t.k)))+'<td>'+fa(sum(a,weight))+'<td>'+fa(a.filter(t=>t.blocked).length)}).join('')+'</table></div></div>'
-if(page==4)body='<div class=box><h2>دفتر روزانه و سابقه تغییرات</h2>'+ (S.logs.map(l=>'<div class=log><small>'+esc(l.who)+' • '+new Date(l.at).toLocaleString('fa-IR')+'</small><br>'+esc(l.n)+(l.day?'<br>'+fmt(num(l.day))+' • '+fa(l.people)+' نفر • '+esc(l.text):'')+(l.photo?'<br><a target=_blank rel=noopener><img data-local="'+esc(l.photo)+'"></a>':'')+'</div>').join('')||'هنوز گزارشی ثبت نشده است.')+'</div>'
+if(page==4)body='<div class=box><h2>دفتر روزانه و سابقه تغییرات</h2><p class=sub>زمان به وقت تهران • نام هر نفر را خودش وارد می‌کند.</p><input type=search id=logFilter placeholder="جستجوی نام، فعالیت یا تغییر..." style="width:100%;margin-top:12px">'+ (S.logs.map(l=>'<div class=log><small>'+esc(l.who)+' • '+new Date(l.at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})+'</small><br>'+esc(l.n)+(l.changes?.length?'<details '+(l.changes.length<4?'open':'')+'><summary>جزئیات تغییرات ('+fa(l.changes.length)+')</summary>'+l.changes.map(c=>'<div class="detail">'+esc(c)+'</div>').join('')+'</details>':'')+(l.day?'<br>'+fmt(num(l.day))+' • '+fa(l.people)+' نفر • '+esc(l.text):'')+(l.photo?'<br><a target=_blank rel=noopener><img data-local="'+esc(l.photo)+'"></a>':'')+'</div>').join('')||'هنوز گزارشی ثبت نشده است.')+'</div>'
 if(protectedMode){
-$('modeText').textContent='پروژه خصوصی نیایش ۲ • تغییرات در همین مرورگر ذخیره می‌شوند.'
-$('info').textContent='نسخه خصوصی'
-if(page==6){
+$('modeText').textContent='نیایش ۲ • تغییرات و تصاویر بین اعضای لینک خصوصی مشترک است.'
+$('oldcopy').hidden=!legacy;if(legacy)$('modeText').textContent='نسخه قبلی این دستگاه جدا نگهداری شده است. برنامه ابری در حال نمایش است.';online(prior)
+if(page==5)body+='<div class=box><h2>نسخه پشتیبان</h2><p>ورود فایل جایگزین برنامه فعلی همه اعضا می‌شود. سوابق قبلی نگه داشته می‌شوند.</p><button id=restoreCloud>انتخاب فایل برای بازیابی</button></div>';if(page==6){
 let meta=S.meta||(awaitMeta)
 body='<div class=box><h2>ترکیب واحدها و وضعیت اولیه بلوک‌ها</h2><p class=sub>متراژ مفید تقریبی به مترمربع • تیپ هر طبقه پنج بار تکرار می‌شود.</p><div class=scroll><table><thead><tr><th>بلوک<th>همکف<th>هر طبقه تیپ<th>مسکونی<th>دوخواب<th>سه‌خواب<th>مفید<th>تجاری<th>وضعیت اولیه<tbody>'+meta.blocks.map(row=>'<tr data-zone="'+esc(row[0])+'">'+row.map((v,i)=>'<td style="'+(i==8?'white-space:normal;min-width:215px':'')+'">'+(typeof v=='number'?fa(v):esc(v))+'</td>').join('')+'</tr>').join('')+'<tr><th>کل<th colspan=2>چهار بلوک<th>۹۶<th>۴۲<th>۵۴<th>۱۳٬۴۹۹<th>۴<th>به‌علاوه یک سرایداری</table></div></div><div class=box>'+meta.details.map(([title,text])=>'<div class=log><b>'+esc(title)+'</b><p>'+esc(text)+'</p></div>').join('')+'</div>'
 }}
 if(page==5)body='<div class=box><h2>برنامه و داده‌ها</h2><div class=row><button id=settings>تقویم و موعد</button><button id=baseline>ثبت برنامه مبنا</button><button id=json>نسخه پشتیبان JSON</button><button id=csv>خروجی CSV</button><button id=print>چاپ برنامه</button></div><p>برنامه از '+fmt(num(S.start))+' • مبنا '+fa(Object.keys(S.base).length)+' فعالیت • وزن پیشرفت بر اساس نفرروز کار باقی‌مانده است. عکس‌ها جدا از فایل پشتیبان ذخیره می‌شوند.</p><p>اولویت منابع به ترتیب ردیف‌ها و پیش‌نیازهاست. برای اجرای موازی ظرفیت اکیپ را بیشتر کنید یا نام مستقلی بدهید. تأخیر را با روز تقویمی یا تغییر مدت وارد کنید. گزارش پیشرفت به‌تنهایی تاریخ‌ها را تغییر نمی‌دهد.</p><p>جمعه فقط برای کار عمومی فعال است. نوروز و قربان هرکدام چهار روز فرض شده‌اند. ساب‌فریم هر ضلع پیش از سنگ و نصب پنجره پس از آماده‌شدن هر دو جبهه فرض شده است. فاضلاب و هواکش C و D باز است. ظرفیت فوم روزانه ۴۰ مترمکعب و مقدار اولیه هر واحد ۱۲ مترمکعب تخمینی است.</p></div>'
-$('panel').innerHTML=body;list();if(page==4)photos()}
+$('panel').innerHTML=body;list();if(page==4){photos();$('logFilter').oninput=e=>{for(let el of document.querySelectorAll('#panel .log'))el.hidden=!latin(el.textContent).toLowerCase().includes(latin(e.target.value.trim()).toLowerCase())}}}
 
 function list(){
 $('work').className=page==2?'box gantt':'box'
@@ -225,7 +331,7 @@ modal.showModal()}
 function confirmPlan(s){
 let p=plan(s),m=new Map(P.map(t=>[t.i,t])),n=p.filter(t=>t.a!=m.get(t.i)?.a||t.b!=m.get(t.i)?.b).length
 return confirm(fa(n)+' فعالیت تاریخ جدید می‌گیرد. پایان پروژه از '+fmt(last)+' به '+fmt(Math.max(num(s.start),...p.map(t=>t.b)))+' تغییر می‌کند. ثبت شود؟')}
-function edit(i){
+function edit(i){if(!S)return;
 let t=S.tasks.find(t=>t.i==i)||{i:Math.max(0,...P.map(t=>t.i),...Object.keys(S.base))+1,z:$('zone').value||'A',f:$('floor').value||'همکف',n:'',d:1,k:4,c:'',q:100,u:'درصد',v:0,lag:0,p:'',early:''},succ=P.filter(x=>x.p.split(/[,،]/).some(y=>parseInt(y)==i))
 let number=(key,label,min,max,step=1)=>field(key,label,t[key],'number','required min='+min+' max='+max+' step='+step)
 form(i?'ویرایش فعالیت '+i:'فعالیت جدید',field('n','شرح فعالیت',t.n,'text','required')+field('z','بلوک یا بخش',t.z,'text','required')+field('f','طبقه یا موقعیت',t.f,'text','required')+field('c','نام اکیپ • مشترک در کل پروژه',t.c,'text','list=names')+'<datalist id=names>'+unique(P.map(x=>x.c)).map(c=>'<option>'+esc(c)+'</option>').join('')+'</datalist>'+number('d','مدت کاری',1,730)+number('k','نفرات هر اکیپ',0,500)+field('early','زودترین شروع (شمسی)',t.early,'date')+number('lag','تأخیر اضافی • روز تقویمی',0,1000)+field('p','پیش‌نیازها • کد:نوع:فاصله',t.p,'text','dir=ltr placeholder="12:FS:0,15:SS:2"')+field('u','واحد • درصد، طبقه، متر، واحد…',t.u,'text','required')+number('q','کل مقدار',.01,1e8,'any')+number('v','مقدار انجام‌شده',0,1e8,'any')+field('note','یادداشت',t.note)+ '<label>فعال در جمعه<input type=checkbox name=fri '+(t.fri?'checked':'')+'></label><small class=full>FS پایان به شروع، SS شروع هم‌زمان، FF پایان به پایان، SF شروع به پایان. مثال <b dir=ltr>12:FS:0,15:SS:2</b> • کد تنها یعنی FS. فاصله برحسب روز تقویمی. جانشین‌ها '+succ.map(x=>x.i).join('، ')+'</small>',async o=>{
@@ -240,7 +346,7 @@ let s=structuredClone(S);s.tasks=s.tasks.filter(x=>x.i!=i);for(let x of s.tasks)
 try{if(confirmPlan(s))await save(s,'حذف '+i+' • '+t.n)}catch(e){$('err').textContent=e.message}}
 }
 $('plus').onclick=()=>edit(0)
-$('report').onclick=()=>form('گزارش روزانه',field('day','تاریخ گزارش',iso(today),'date','required')+field('people','نیروی حاضر',0,'number','min=0 required')+'<label class=full>فعالیت<select name=task><option value="">کل کارگاه</option>'+P.map(t=>'<option value='+t.i+'>'+esc(t.i+' • '+t.z+' '+t.f+' • '+t.n)+'</option>').join('')+'</select></label><label class=full>عملکرد، مانع و اقدام بعدی<textarea name=text rows=4 required></textarea></label>'+field('photo','عکس کارگاه','','file','accept="image/*"')+field('amount','مقدار تجمعی جدید • اختیاری','','number','min=0 step=any'),async o=>{
+$('report').onclick=()=>S&&form('گزارش روزانه',field('day','تاریخ گزارش',iso(today),'date','required')+field('people','نیروی حاضر',0,'number','min=0 required')+'<label class=full>فعالیت<select name=task><option value="">کل کارگاه</option>'+P.map(t=>'<option value='+t.i+'>'+esc(t.i+' • '+t.z+' '+t.f+' • '+t.n)+'</option>').join('')+'</select></label><label class=full>عملکرد، مانع و اقدام بعدی<textarea name=text rows=4 required></textarea></label>'+field('photo','عکس کارگاه','','file','accept="image/*"')+field('amount','مقدار تجمعی جدید • اختیاری','','number','min=0 step=any'),async o=>{
 let s=structuredClone(S),t=s.tasks.find(t=>t.i==o.task),photo=''
 if(o.amount!==''){if(!t||+o.amount>t.q)throw Error('فعالیت و مقدار معتبر وارد کنید');t.v=+o.amount}
 if(o.photo.size){let pic=await createImageBitmap(o.photo),c=document.createElement('canvas'),r=Math.min(1,1600/Math.max(pic.width,pic.height));c.width=pic.width*r;c.height=pic.height*r;c.getContext('2d').drawImage(pic,0,0,c.width,c.height)
@@ -250,11 +356,11 @@ document.addEventListener('click',async e=>{
 let el=e.target.closest('button,tr');if(!el)return;let d=el.dataset
 try{
 if(d.filter!=null){$('status').value=d.filter;list()}
-if(d.page!=null){page=+d.page;draw()}
+if(d.page!=null&&!S)return;if(d.page!=null){page=+d.page;draw()}
 if(d.zone){page=1;reset();draw();$('zone').value=d.zone;list()}
 if(d.task)edit(+d.task)
 if(d.cap)form(d.cap,field('cap','تعداد گروه هم‌زمان',S.cap[d.cap]||1,'number','required min=1 max=100'),async o=>{let s=structuredClone(S);s.cap[d.cap]=+o.cap;if(confirmPlan(s))await save(s,d.cap+' • ظرفیت '+o.cap)})
-if(el.id=='settings')form('تقویم اجرایی',field('start','آغاز پروژه (شمسی)',S.start,'date','required')+field('target','موعد تحویل (شمسی)',S.target,'date','required')+'<label class=full>تعطیلی همه گروه‌ها • تاریخ شمسی با فاصله • انتخاب چند روز<div class=datewrap><textarea name=off dir=ltr rows=4>'+S.off.split(/\s+/).filter(Boolean).map(x=>fmt(num(x))).join(' ')+'</textarea><button type=button data-calendar data-multi aria-label="انتخاب تعطیلات">'+icon(calIcon)+'</button></div></label>',async o=>{if(o.start>o.target||o.off.trim().split(/\s+/).some(v=>v&&isNaN(num(v))))throw Error('تاریخ‌ها را کنترل کنید');let s={...S,...o,logs:[...S.logs]};if(confirmPlan(s))await save(s,'تغییر تقویم')})
+if(el.id=='restoreCloud')$('backup').click();if(el.id=='settings')form('تقویم اجرایی',field('start','آغاز پروژه (شمسی)',S.start,'date','required')+field('target','موعد تحویل (شمسی)',S.target,'date','required')+'<label class=full>تعطیلی همه گروه‌ها • تاریخ شمسی با فاصله • انتخاب چند روز<div class=datewrap><textarea name=off dir=ltr rows=4>'+S.off.split(/\s+/).filter(Boolean).map(x=>fmt(num(x))).join(' ')+'</textarea><button type=button data-calendar data-multi aria-label="انتخاب تعطیلات">'+icon(calIcon)+'</button></div></label>',async o=>{if(o.start>o.target||o.off.trim().split(/\s+/).some(v=>v&&isNaN(num(v))))throw Error('تاریخ‌ها را کنترل کنید');let s={...S,...o,logs:[...S.logs]};if(confirmPlan(s))await save(s,'تغییر تقویم')})
 if(el.id=='baseline'&&confirm('مبنای قبلی جایگزین شود؟')){let s=structuredClone(S);s.base=Object.fromEntries(P.map(t=>[t.i,{a:t.a,b:t.b}]));await save(s,'ثبت برنامه مبنا')}
 if(el.id=='print'){page=1;draw();print()}
 if(['json','csv'].includes(el.id)){let a=document.createElement('a');a.download='Niayesh2.'+el.id;a.href=URL.createObjectURL(new Blob([el.id=='json'?JSON.stringify(S):'\ufeffکد,بلوک,طبقه,فعالیت,شروع,پایان,اکیپ,نفر,روز,انجام,کل,واحد,پیش نیاز\n'+P.map(t=>[t.i,t.z,t.f,t.n,fmt(t.a),fmt(t.b),t.c,t.k,t.d,t.v,t.q,t.u,t.p].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\n')]));a.click()}
@@ -265,7 +371,7 @@ let file=e.target.files[0];if(!file)return
 let s=JSON.parse(await file.text())
 if(protectedMode&&!s.meta)s.meta=awaitMeta;if(!Array.isArray(s.tasks)||!Array.isArray(s.logs)||!s.cap||!s.base||!Number.isFinite(num(s.start))||!Number.isFinite(num(s.target))||s.tasks.some(t=>!Number.isSafeInteger(t.i)||!Number.isInteger(t.d)||t.d<1||t.d>730||typeof t.p!='string'||typeof t.c!='string'||typeof t.n!='string'||typeof t.z!='string'||typeof t.f!='string'||typeof t.lag!='number'||typeof t.k!='number'||typeof t.v!='number'||typeof t.q!='number'||t.q<=0)||Object.values(s.base).some(x=>!Number.isFinite(x.b)||!Number.isFinite(x.a)))throw Error()
 plan(s)
-if(confirm('اطلاعات محلی این مرورگر با برنامه فایل جایگزین شود؟ عکس‌ها در فایل پشتیبان نیستند.'))await save(s,'ورود نسخه پشتیبان')
+if(confirm(protectedMode?'برنامه مشترک همه اعضا با این فایل جایگزین شود؟':'اطلاعات محلی با برنامه فایل جایگزین شود؟'))await save(s,'ورود نسخه پشتیبان')
 }catch{toast('فایل پشتیبان معتبر نیست یا ذخیره انجام نشد')}finally{e.target.value=''}}
 window.addEventListener('hashchange',()=>location.reload());load().catch(x=>toast(x.message))
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!modal.open)load().catch(x=>toast(x.message))})
